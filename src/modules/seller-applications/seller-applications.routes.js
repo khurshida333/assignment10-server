@@ -1,0 +1,208 @@
+import { Router } from "express";
+import { loadEnv } from "../../config/env.js";
+import { createAuthenticateMiddleware } from "../../middleware/authenticate.js";
+import { authorizeRole } from "../../middleware/authorize-role.js";
+import { createRequireCsrf } from "../../middleware/require-csrf.js";
+import {
+  validateBody,
+  validateParams,
+  validateQuery,
+} from "../../middleware/validate-request.js";
+import { createAccessTokenService } from "../../services/access-token.service.js";
+import { createCsrfService } from "../../services/csrf.service.js";
+import { createSessionService } from "../../services/session.service.js";
+import { ROLES } from "../../shared/roles.js";
+import { createSellerApplicationsService } from "./seller-applications.service.js";
+import {
+  adminReviewSellerApplicationBodySchema,
+  adminSellerApplicationsQuerySchema,
+  applicationIdParamSchema,
+  createSellerApplicationBodySchema,
+  replySellerApplicationBodySchema,
+} from "./seller-applications.validation.js";
+
+export function createSellerApplicationsRouter(options = {}) {
+  const config = options.config ?? loadEnv();
+  const logger = options.logger;
+  const sessionService =
+    options.sessionService ?? createSessionService({ config, logger });
+  const accessTokenService =
+    options.accessTokenService ?? createAccessTokenService({ config });
+  const csrfService = options.csrfService ?? createCsrfService({ config });
+  const authenticate =
+    options.authenticate ??
+    createAuthenticateMiddleware({
+      config,
+      accessTokenService,
+      sessionService,
+    });
+  const requireCsrf = options.requireCsrf ?? createRequireCsrf({ csrfService });
+  const service =
+    options.sellerApplicationsService ?? createSellerApplicationsService();
+
+  const router = Router();
+  router.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+
+  router.get(
+    "/",
+    authenticate,
+    authorizeRole(ROLES.CUSTOMER),
+    async (req, res, next) => {
+      try {
+        const data = await service.listMyApplications(req.auth.user.id);
+        res.status(200).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/",
+    authenticate,
+    authorizeRole(ROLES.CUSTOMER),
+    requireCsrf,
+    validateBody(createSellerApplicationBodySchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.submitApplication(
+          req.auth.user.id,
+          req.body,
+        );
+        res.status(201).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:applicationId/messages",
+    authenticate,
+    authorizeRole(ROLES.CUSTOMER),
+    requireCsrf,
+    validateParams(applicationIdParamSchema),
+    validateBody(replySellerApplicationBodySchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.replyToApplication(
+          req.auth.user.id,
+          req.params.applicationId,
+          req.body,
+        );
+        res.status(200).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:applicationId/onboarding-payment/init",
+    authenticate,
+    authorizeRole(ROLES.CUSTOMER),
+    requireCsrf,
+    validateParams(applicationIdParamSchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.initOnboardingPayment(
+          req.auth.user.id,
+          req.params.applicationId,
+        );
+        res.status(201).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:applicationId/onboarding-payment/complete",
+    authenticate,
+    authorizeRole(ROLES.CUSTOMER),
+    requireCsrf,
+    validateParams(applicationIdParamSchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.completeOnboardingPaymentAndActivate(
+          req.auth.user.id,
+          req.params.applicationId,
+        );
+        res.status(200).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  return router;
+}
+
+export function createAdminSellerApplicationsRouter(options = {}) {
+  const config = options.config ?? loadEnv();
+  const logger = options.logger;
+  const sessionService =
+    options.sessionService ?? createSessionService({ config, logger });
+  const accessTokenService =
+    options.accessTokenService ?? createAccessTokenService({ config });
+  const csrfService = options.csrfService ?? createCsrfService({ config });
+  const authenticate =
+    options.authenticate ??
+    createAuthenticateMiddleware({
+      config,
+      accessTokenService,
+      sessionService,
+    });
+  const requireCsrf = options.requireCsrf ?? createRequireCsrf({ csrfService });
+  const service =
+    options.sellerApplicationsService ?? createSellerApplicationsService();
+
+  const router = Router();
+  router.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+
+  router.get(
+    "/",
+    authenticate,
+    authorizeRole(ROLES.ADMIN),
+    validateQuery(adminSellerApplicationsQuerySchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.listAdminApplications(req.query);
+        res.status(200).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/:applicationId/review",
+    authenticate,
+    authorizeRole(ROLES.ADMIN),
+    requireCsrf,
+    validateParams(applicationIdParamSchema),
+    validateBody(adminReviewSellerApplicationBodySchema),
+    async (req, res, next) => {
+      try {
+        const data = await service.reviewApplication(
+          req.auth.user.id,
+          req.params.applicationId,
+          req.body,
+        );
+        res.status(200).json({ success: true, data });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  return router;
+}
+
+export default createSellerApplicationsRouter;
