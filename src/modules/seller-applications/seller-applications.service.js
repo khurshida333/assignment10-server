@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { createNotificationsService } from "../notifications/notifications.service.js";
 import { runInTransaction } from "../../config/transactions.js";
 import {
   SellerApplication,
@@ -79,6 +80,7 @@ export function createSellerApplicationsService({
   runTransaction = runInTransaction,
   defaultFeeAmount = DEFAULT_ONBOARDING_FEE_BDT,
   now = () => new Date(),
+  notificationsService = createNotificationsService(),
 } = {}) {
   async function submitApplication(userId, input) {
     const activeOpen = await applicationModel.findOne({
@@ -114,6 +116,15 @@ export function createSellerApplicationsService({
       documentPublicId: input.documentPublicId ?? null,
       status: SELLER_APPLICATION_STATUSES.PENDING,
     });
+        await notificationsService.createNotification({
+      recipientRole: ROLES.ADMIN,
+      type: "seller_app.submitted",
+      title: "New seller application",
+      message: `${input.businessName} applied to open "${input.storeName}".`,
+      actionUrl: "/admin/seller-applications",
+      metadata: { applicationId: String(app._id), storeName: input.storeName },
+    });
+
 
     await messageModel.create({
       applicationId: app._id,
@@ -265,6 +276,31 @@ export function createSellerApplicationsService({
       app.reviewedAt = reviewedAt;
       await app.save();
     }
+    const notificationCopy =
+      input.decision === "approve"
+        ? {
+            type: "seller_app.approved",
+            title: "Seller application approved!",
+            message: `Your store "${app.storeName}" is approved. Pay the onboarding fee (BDT ${app.approvedFeeAmount}) to activate your Seller Dashboard, or continue as a customer.`,
+          }
+        : input.decision === "needs_info"
+          ? {
+              type: "seller_app.needs_info",
+              title: "More info needed for your seller application",
+              message: app.adminNote,
+            }
+          : {
+              type: "seller_app.rejected",
+              title: "Seller application rejected",
+              message: app.adminNote,
+            };
+
+    await notificationsService.createNotification({
+      recipientUserId: app.userId,
+      ...notificationCopy,
+      actionUrl: "/become-seller",
+      metadata: { applicationId: String(app._id), status: app.status },
+    });
 
     if (input.note) {
       await messageModel.create({
@@ -408,6 +444,15 @@ export function createSellerApplicationsService({
       app.activatedAt = paidAt;
       app.createdStoreId = store._id;
       await app.save({ session });
+            await notificationsService.createNotification({
+        recipientUserId: userId,
+        type: "seller_app.activated",
+        title: "Welcome to your Seller Dashboard!",
+        message: `Onboarding payment confirmed. "${app.storeName}" is now active.`,
+        actionUrl: "/manager",
+        metadata: { applicationId: String(app._id), storeId: String(store._id) },
+      });
+
 
       return {
         applicationId: String(app._id),
@@ -417,6 +462,7 @@ export function createSellerApplicationsService({
       };
     });
   }
+  
 
   return Object.freeze({
     submitApplication,

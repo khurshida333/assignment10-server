@@ -37,6 +37,8 @@ import { createUsersRouter } from "./modules/users/users.routes.js";
 import { createWishlistRouter } from "./modules/wishlist/wishlist.routes.js";
 import healthRoutes from "./routes/health.routes.js";
 import { createAiChatRouter } from "./modules/ai-chat/ai-chat.routes.js";
+import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
+
 
 const defaultConfig = loadEnv();
 const JSON_BODY_LIMIT = "100kb";
@@ -199,10 +201,12 @@ export function createApp({
   storeOptions = {},
   homeRouter,
   homeOptions = {},
+  notificationsRouter,
+  notificationsOptions = {},
 } = {}) {
   const log = logger ?? createLogger(config);
   const app = express();
-  
+
   app.use("/api/v1/ai", createAiChatRouter());
 
   app.disable("x-powered-by");
@@ -233,12 +237,23 @@ export function createApp({
       "/api/v1/planner",
       "/api/v1/manager",
       "/api/v1/seller-applications",
+      "/api/v1/notifications",
     ],
     (_req, res, next) => {
       res.setHeader("Cache-Control", "no-store");
       next();
     },
   );
+    app.use(
+    "/api/v1/notifications",
+    notificationsRouter ??
+      createNotificationsRouter({
+        config,
+        logger: log,
+        ...notificationsOptions,
+      }),
+  );
+
   app.use("/api/v1/admin", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
