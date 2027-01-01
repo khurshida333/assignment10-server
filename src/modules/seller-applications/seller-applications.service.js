@@ -1,4 +1,5 @@
 //server/src/modules/seller-applications/seller-applications.service.js
+//server/src/modules/seller-applications/seller-applications.service.js
 import { randomBytes } from "node:crypto";
 import { loadEnv } from "../../config/env.js";
 import { createNotificationsService } from "../notifications/notifications.service.js";
@@ -350,6 +351,10 @@ export function createSellerApplicationsService({
       const streetAddress = app.address?.street || "Bangladesh";
       const cityName = app.address?.city || "Dhaka";
       const countryName = app.address?.country || "Bangladesh";
+      const serverOrigin =
+        config.API_BASE_URL?.replace(/\/$/, "") ||
+        "https://assignment10-server-e3w1.onrender.com";
+      const callbackBase = `${serverOrigin}/api/v1/seller-applications/onboarding-payment/callback?applicationId=${encodeURIComponent(String(app._id))}`;
 
       const params = new URLSearchParams({
         store_id: storeId,
@@ -357,9 +362,9 @@ export function createSellerApplicationsService({
         total_amount: String(amount),
         currency: "BDT",
         tran_id: tranId,
-        success_url: `${config.CLIENT_URL}/become-seller?onboarding=success&applicationId=${app._id}`,
-        fail_url: `${config.CLIENT_URL}/become-seller?onboarding=fail&applicationId=${app._id}`,
-        cancel_url: `${config.CLIENT_URL}/become-seller?onboarding=cancel&applicationId=${app._id}`,
+        success_url: `${callbackBase}&onboarding=success`,
+        fail_url: `${callbackBase}&onboarding=fail`,
+        cancel_url: `${callbackBase}&onboarding=cancel`,
         shipping_method: "Courier",
         product_name: `GreenBasket Seller Onboarding (${app.storeName})`,
         product_category: "Subscription",
@@ -416,6 +421,40 @@ export function createSellerApplicationsService({
         gatewayUrl: payment.gatewayUrl,
       },
     };
+  }
+
+  async function handleOnboardingCallback({
+    applicationId,
+    outcome,
+    gatewayPayload = {},
+  }) {
+    const app = await applicationModel.findById(applicationId);
+    if (!app) {
+      return null;
+    }
+
+    const tranId = gatewayPayload.tran_id
+      ? String(gatewayPayload.tran_id)
+      : null;
+    const filter = tranId
+      ? { applicationId: app._id, tranId }
+      : { applicationId: app._id, status: ONBOARDING_PAYMENT_STATUSES.INITIATED };
+
+    if (outcome === "fail") {
+      await onboardingPaymentModel.findOneAndUpdate(
+        filter,
+        { $set: { status: ONBOARDING_PAYMENT_STATUSES.FAILED } },
+        { sort: { createdAt: -1 } },
+      );
+    } else if (outcome === "cancel") {
+      await onboardingPaymentModel.findOneAndUpdate(
+        filter,
+        { $set: { status: ONBOARDING_PAYMENT_STATUSES.CANCELLED } },
+        { sort: { createdAt: -1 } },
+      );
+    }
+
+    return { applicationId: String(app._id), outcome };
   }
 
   async function completeOnboardingPaymentAndActivate(userId, applicationId) {
@@ -530,6 +569,7 @@ export function createSellerApplicationsService({
     listAdminApplications,
     reviewApplication,
     initOnboardingPayment,
+    handleOnboardingCallback,
     completeOnboardingPaymentAndActivate,
   });
 }

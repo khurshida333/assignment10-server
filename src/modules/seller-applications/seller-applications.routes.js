@@ -1,4 +1,5 @@
-import { Router } from "express";
+//server/src/modules/seller-applications/seller-applications.routes.js
+import express, { Router } from "express";
 import { loadEnv } from "../../config/env.js";
 import { createAuthenticateMiddleware } from "../../middleware/authenticate.js";
 import { authorizeRole } from "../../middleware/authorize-role.js";
@@ -21,6 +22,11 @@ import {
   replySellerApplicationBodySchema,
 } from "./seller-applications.validation.js";
 
+const urlencodedCallbackParser = express.urlencoded({
+  extended: false,
+  limit: "100kb",
+});
+
 export function createSellerApplicationsRouter(options = {}) {
   const config = options.config ?? loadEnv();
   const logger = options.logger;
@@ -38,7 +44,8 @@ export function createSellerApplicationsRouter(options = {}) {
     });
   const requireCsrf = options.requireCsrf ?? createRequireCsrf({ csrfService });
   const service =
-    options.sellerApplicationsService ?? createSellerApplicationsService();
+    options.sellerApplicationsService ??
+    createSellerApplicationsService({ config });
 
   const router = Router();
   router.use((_req, res, next) => {
@@ -138,6 +145,63 @@ export function createSellerApplicationsRouter(options = {}) {
     },
   );
 
+  for (const method of ["post", "get"]) {
+    router[method](
+      "/onboarding-payment/callback",
+      urlencodedCallbackParser,
+      async (req, res, next) => {
+        try {
+          const source = { ...req.query, ...req.body };
+          const applicationId = String(
+            source.applicationId ?? source.value_a ?? "",
+          ).trim();
+          const requestedStatus = String(
+            source.onboarding ?? source.status ?? "",
+          )
+            .trim()
+            .toUpperCase();
+
+          let onboardingState = "success";
+          if (requestedStatus === "FAIL" || requestedStatus === "FAILED") {
+            onboardingState = "fail";
+          } else if (
+            requestedStatus === "CANCEL" ||
+            requestedStatus === "CANCELLED"
+          ) {
+            onboardingState = "cancel";
+          } else if (
+            requestedStatus === "VALID" ||
+            requestedStatus === "VALIDATED" ||
+            requestedStatus === "SUCCESS"
+          ) {
+            onboardingState = "success";
+          }
+
+          if (
+            applicationId &&
+            typeof service.handleOnboardingCallback === "function"
+          ) {
+            await service.handleOnboardingCallback({
+              applicationId,
+              outcome: onboardingState,
+              gatewayPayload: source,
+            });
+          }
+
+          const redirectUrl = new URL(`${config.CLIENT_URL}/become-seller`);
+          redirectUrl.searchParams.set("onboarding", onboardingState);
+          if (applicationId) {
+            redirectUrl.searchParams.set("applicationId", applicationId);
+          }
+
+          res.redirect(302, redirectUrl.toString());
+        } catch (error) {
+          next(error);
+        }
+      },
+    );
+  }
+
   return router;
 }
 
@@ -158,7 +222,8 @@ export function createAdminSellerApplicationsRouter(options = {}) {
     });
   const requireCsrf = options.requireCsrf ?? createRequireCsrf({ csrfService });
   const service =
-    options.sellerApplicationsService ?? createSellerApplicationsService();
+    options.sellerApplicationsService ??
+    createSellerApplicationsService({ config });
 
   const router = Router();
   router.use((_req, res, next) => {
