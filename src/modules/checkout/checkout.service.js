@@ -23,6 +23,7 @@ import {
   ResourceNotFoundError,
 } from "../../shared/api-errors.js";
 import { createCouponsService } from "../coupons/coupons.service.js";
+import { createNotificationsService } from "../notifications/notifications.service.js";
 import { calculateEffectivePrice } from "../products/pricing.js";
 
 export const RESERVATION_DURATION_MS = 15 * 60 * 1000;
@@ -237,6 +238,7 @@ export function createCheckoutService({
   runTransaction = runInTransaction,
   outboxService = createOutboxService(),
   jobService = createJobService(),
+  notificationsService = createNotificationsService(),
   now = () => new Date(),
   couponsService = createCouponsService({ now }),
   reservationDurationMs = RESERVATION_DURATION_MS,
@@ -745,6 +747,23 @@ export function createCheckoutService({
 
         return { checkout: checkoutDocument, orders };
       });
+
+      for (const order of created.orders) {
+        if (order.managerId) {
+          await notificationsService.createNotification({
+            recipientUserId: order.managerId,
+            type: "order.created",
+            title: "New store order received",
+            message: `Order ${order.orderNumber} (${order.items.length} item(s)) was placed for your store.`,
+            actionUrl: "/manager",
+            metadata: {
+              orderId: String(order._id),
+              orderNumber: order.orderNumber,
+              storeId: String(order.storeId),
+            },
+          });
+        }
+      }
 
       return {
         checkout: presentCheckout(created.checkout, created.orders),

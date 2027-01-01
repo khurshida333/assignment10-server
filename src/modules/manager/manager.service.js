@@ -1,4 +1,4 @@
-//server/src/modules/manager/manager.service.js
+// server/src/modules/manager/manager.service.js
 import { runInTransaction } from "../../config/transactions.js";
 import { Store } from "../../models/store.model.js";
 import { StoreProduct } from "../../models/store-product.model.js";
@@ -10,6 +10,7 @@ import {
   ConflictError,
   ResourceNotFoundError,
 } from "../../shared/api-errors.js";
+import { createNotificationsService } from "../notifications/notifications.service.js";
 
 const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
   pending: ["confirmed", "cancelled"],
@@ -28,6 +29,7 @@ export function createManagerService({
   orderModel = Order,
   movementModel = InventoryMovement,
   runTransaction = runInTransaction,
+  notificationsService = createNotificationsService(),
   now = () => new Date(),
 } = {}) {
   async function assertManagedStore(userId, storeId, session = null) {
@@ -60,7 +62,7 @@ export function createManagerService({
     };
   }
 
-    async function updateStoreProfile(userId, storeId, updates) {
+  async function updateStoreProfile(userId, storeId, updates) {
     const store = await assertManagedStore(userId, storeId);
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) {
@@ -332,6 +334,22 @@ export function createManagerService({
       changedAt: now(),
     });
     await order.save();
+
+    await notificationsService.createNotification({
+      recipientUserId: order.userId,
+      type: "order.status_updated",
+      title: `Order ${order.orderNumber} ${input.orderStatus.replaceAll("_", " ")}`,
+      message:
+        input.note ||
+        `Your order ${order.orderNumber} status is now ${input.orderStatus.replaceAll("_", " ")}.`,
+      actionUrl: `/orders/${order._id}`,
+      metadata: {
+        orderId: String(order._id),
+        orderNumber: order.orderNumber,
+        previousStatus,
+        newStatus: input.orderStatus,
+      },
+    });
 
     return {
       order: {
