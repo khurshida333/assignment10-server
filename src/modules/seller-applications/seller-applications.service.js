@@ -1,4 +1,6 @@
+//server/src/modules/seller-applications/seller-applications.service.js
 import { randomBytes } from "node:crypto";
+import { loadEnv } from "../../config/env.js";
 import { createNotificationsService } from "../notifications/notifications.service.js";
 import { runInTransaction } from "../../config/transactions.js";
 import {
@@ -72,6 +74,7 @@ function presentApplication(app, messages = [], payment = null) {
 }
 
 export function createSellerApplicationsService({
+  config = loadEnv(),
   applicationModel = SellerApplication,
   messageModel = SellerApplicationMessage,
   onboardingPaymentModel = SellerOnboardingPayment,
@@ -116,7 +119,7 @@ export function createSellerApplicationsService({
       documentPublicId: input.documentPublicId ?? null,
       status: SELLER_APPLICATION_STATUSES.PENDING,
     });
-        await notificationsService.createNotification({
+    await notificationsService.createNotification({
       recipientRole: ROLES.ADMIN,
       type: "seller_app.submitted",
       title: "New seller application",
@@ -124,7 +127,6 @@ export function createSellerApplicationsService({
       actionUrl: "/admin/seller-applications",
       metadata: { applicationId: String(app._id), storeName: input.storeName },
     });
-
 
     await messageModel.create({
       applicationId: app._id,
@@ -334,6 +336,55 @@ export function createSellerApplicationsService({
         ? app.approvedFeeAmount
         : defaultFeeAmount;
     const tranId = generateOnboardingTranId(now);
+    const localCompleteUrl = `/api/v1/seller-applications/${app._id}/onboarding-payment/complete`;
+
+    let gatewayUrl = localCompleteUrl;
+    const { apiBaseUrl, storeId, storePassword } = config.SSLCOMMERZ ?? {};
+
+    if (apiBaseUrl && storeId && storePassword) {
+      const applicant = await userModel
+        .findById(userId)
+        .select("name email")
+        .lean();
+      const params = new URLSearchParams({
+        store_id: storeId,
+        store_passwd: storePassword,
+        total_amount: String(amount),
+        currency: "BDT",
+        tran_id: tranId,
+        success_url: `${config.CLIENT_URL}/become-seller?onboarding=success&applicationId=${app._id}`,
+        fail_url: `${config.CLIENT_URL}/become-seller?onboarding=fail&applicationId=${app._id}`,
+        cancel_url: `${config.CLIENT_URL}/become-seller?onboarding=cancel&applicationId=${app._id}`,
+        shipping_method: "Courier",
+        product_name: `GreenBasket Seller Onboarding (${app.storeName})`,
+        product_category: "Subscription",
+        product_profile: "general",
+        cus_name: applicant?.name || app.businessName,
+        cus_email: applicant?.email || "seller@greenbasket.local",
+        cus_add1: app.address?.street || "Bangladesh",
+        cus_city: app.address?.city || "Dhaka",
+        cus_country: app.address?.country || "Bangladesh",
+        cus_phone: app.phone,
+      });
+
+      const response = await fetch(
+        `${String(apiBaseUrl).replace(/\/$/, "")}/gwprocess/v4/api.php`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: params.toString(),
+        },
+      );
+      const data = await response.json();
+      if (data?.status === "SUCCESS" && data?.GatewayPageURL) {
+        gatewayUrl = data.GatewayPageURL;
+      } else {
+        throw new BusinessRuleError(
+          data?.failedreason ||
+            "Failed to initialize SSLCommerz onboarding session.",
+        );
+      }
+    }
 
     const payment = await onboardingPaymentModel.create({
       applicationId: app._id,
@@ -342,7 +393,7 @@ export function createSellerApplicationsService({
       amount,
       currency: "BDT",
       status: ONBOARDING_PAYMENT_STATUSES.INITIATED,
-      gatewayUrl: `/api/v1/seller-applications/${app._id}/onboarding-payment/complete`,
+      gatewayUrl,
     });
 
     return {
@@ -444,7 +495,7 @@ export function createSellerApplicationsService({
       app.activatedAt = paidAt;
       app.createdStoreId = store._id;
       await app.save({ session });
-            await notificationsService.createNotification({
+      await notificationsService.createNotification({
         recipientUserId: userId,
         type: "seller_app.activated",
         title: "Welcome to your Seller Dashboard!",
@@ -452,7 +503,6 @@ export function createSellerApplicationsService({
         actionUrl: "/manager",
         metadata: { applicationId: String(app._id), storeId: String(store._id) },
       });
-
 
       return {
         applicationId: String(app._id),
@@ -462,7 +512,6 @@ export function createSellerApplicationsService({
       };
     });
   }
-  
 
   return Object.freeze({
     submitApplication,
