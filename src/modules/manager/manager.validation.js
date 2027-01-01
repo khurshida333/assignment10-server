@@ -15,10 +15,27 @@ export const offerIdParamSchema = z.object({
 });
 export const orderIdParamSchema = z.object({ orderId: objectIdSchema });
 
+const optionalImageUrlSchema = z
+  .string()
+  .trim()
+  .max(2048)
+  .refine((val) => {
+    try {
+      const parsed = new URL(val);
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {
+      return false;
+    }
+  }, "Must be a valid HTTP or HTTPS URL.")
+  .nullable()
+  .optional();
+  
 export const updateStoreProfileBodySchema = z
   .object({
     name: z.string().trim().min(2).max(120).optional(),
     description: z.string().trim().max(2000).optional(),
+    logoUrl: optionalImageUrlSchema,
+    bannerUrl: optionalImageUrlSchema,
     phone: z.string().trim().max(30).nullable().optional(),
     email: z.string().trim().email().max(254).nullable().optional(),
   })
@@ -72,3 +89,5 @@ export const lowStockQuerySchema = z
     threshold: z.coerce.number().int().min(0).max(1000).optional().default(5),
   })
   .strict();
+
+  

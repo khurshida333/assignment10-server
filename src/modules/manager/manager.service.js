@@ -50,6 +50,8 @@ export function createManagerService({
         name: s.name,
         slug: s.slug,
         description: s.description,
+        logoUrl: s.logoUrl ?? null,
+        bannerUrl: s.bannerUrl ?? null,
         phone: s.phone,
         email: s.email,
         status: s.status,
@@ -58,7 +60,7 @@ export function createManagerService({
     };
   }
 
-  async function updateStoreProfile(userId, storeId, updates) {
+    async function updateStoreProfile(userId, storeId, updates) {
     const store = await assertManagedStore(userId, storeId);
     for (const [key, value] of Object.entries(updates)) {
       if (value !== undefined) {
@@ -72,9 +74,12 @@ export function createManagerService({
         name: store.name,
         slug: store.slug,
         description: store.description,
+        logoUrl: store.logoUrl ?? null,
+        bannerUrl: store.bannerUrl ?? null,
         phone: store.phone,
         email: store.email,
         status: store.status,
+        address: store.address,
       },
     };
   }
