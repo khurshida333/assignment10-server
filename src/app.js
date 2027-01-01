@@ -10,6 +10,7 @@ import { loadEnv } from "./config/env.js";
 import { createErrorHandler } from "./middleware/error-handler.js";
 import { notFound } from "./middleware/not-found.js";
 import { createAdminOverviewRouter } from "./modules/admin/admin.routes.js";
+import { createAiChatRouter } from "./modules/ai-chat/ai-chat.routes.js";
 import { createAuthRouter } from "./modules/auth/auth.routes.js";
 import { createCartRouter } from "./modules/cart/cart.routes.js";
 import { createCheckoutRouter } from "./modules/checkout/checkout.routes.js";
@@ -21,6 +22,7 @@ import { createAdminCouponRouter } from "./modules/coupons/coupons.routes.js";
 import { createEngagementRouter } from "./modules/engagement/engagement.routes.js";
 import { createPublicHomeRouter } from "./modules/home/home.routes.js";
 import { createManagerRouter } from "./modules/manager/manager.routes.js";
+import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
 import { createPaymentsRouter } from "./modules/payments/payments.routes.js";
 import { createPlannerRouter } from "./modules/planner/planner.routes.js";
 import {
@@ -36,8 +38,6 @@ import { createUploadRouter } from "./modules/uploads/upload.routes.js";
 import { createUsersRouter } from "./modules/users/users.routes.js";
 import { createWishlistRouter } from "./modules/wishlist/wishlist.routes.js";
 import healthRoutes from "./routes/health.routes.js";
-import { createAiChatRouter } from "./modules/ai-chat/ai-chat.routes.js";
-import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
 
 const defaultConfig = loadEnv();
 const JSON_BODY_LIMIT = "100kb";
@@ -167,6 +167,8 @@ function createHttpLogger(logger) {
 export function createApp({
   config = defaultConfig,
   logger,
+  aiChatRouter,
+  aiChatOptions = {},
   authRouter,
   authOptions = {},
   usersRouter,
@@ -213,14 +215,16 @@ export function createApp({
   const log = logger ?? createLogger(config);
   const app = express();
 
-  app.use("/api/v1/ai", createAiChatRouter());
-
   app.disable("x-powered-by");
   app.set("trust proxy", config.TRUST_PROXY > 0 ? config.TRUST_PROXY : false);
   app.set("json escape", true);
   app.locals.logger = log;
 
   app.use(createHttpLogger(log));
+  app.use("/api/v1/ai", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   app.use("/api/v1/auth", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
@@ -286,6 +290,15 @@ export function createApp({
   app.use(cookieParser());
 
   app.use("/api/v1", healthRoutes);
+  app.use(
+    "/api/v1/ai",
+    aiChatRouter ??
+      createAiChatRouter({
+        config,
+        logger: log,
+        ...aiChatOptions,
+      }),
+  );
   app.use(
     "/api/v1/auth",
     authRouter ??
