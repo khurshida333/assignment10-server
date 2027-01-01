@@ -48,6 +48,67 @@ export function createSellerApplicationsRouter(options = {}) {
     createSellerApplicationsService({ config });
 
   const router = Router();
+
+  // Browser return navigations from SSLCommerz (POST/GET) must not be blocked
+  // by auth, CSRF, or downstream cache headers before issuing the 302 redirect.
+  for (const method of ["post", "get"]) {
+    router[method](
+      "/onboarding-payment/callback",
+      urlencodedCallbackParser,
+      async (req, res, next) => {
+        try {
+          res.setHeader("Cache-Control", "no-store");
+          const source = { ...req.query, ...req.body };
+          const applicationId = String(
+            source.applicationId ?? source.value_a ?? "",
+          ).trim();
+          const requestedStatus = String(
+            source.onboarding ?? source.status ?? "",
+          )
+            .trim()
+            .toUpperCase();
+
+          let onboardingState = "success";
+          if (requestedStatus === "FAIL" || requestedStatus === "FAILED") {
+            onboardingState = "fail";
+          } else if (
+            requestedStatus === "CANCEL" ||
+            requestedStatus === "CANCELLED"
+          ) {
+            onboardingState = "cancel";
+          } else if (
+            requestedStatus === "VALID" ||
+            requestedStatus === "VALIDATED" ||
+            requestedStatus === "SUCCESS"
+          ) {
+            onboardingState = "success";
+          }
+
+          if (
+            applicationId &&
+            typeof service.handleOnboardingCallback === "function"
+          ) {
+            await service.handleOnboardingCallback({
+              applicationId,
+              outcome: onboardingState,
+              gatewayPayload: source,
+            });
+          }
+
+          const redirectUrl = new URL(`${config.CLIENT_URL}/become-seller`);
+          redirectUrl.searchParams.set("onboarding", onboardingState);
+          if (applicationId) {
+            redirectUrl.searchParams.set("applicationId", applicationId);
+          }
+
+          res.redirect(302, redirectUrl.toString());
+        } catch (error) {
+          next(error);
+        }
+      },
+    );
+  }
+
   router.use((_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
     next();
@@ -144,63 +205,6 @@ export function createSellerApplicationsRouter(options = {}) {
       }
     },
   );
-
-  for (const method of ["post", "get"]) {
-    router[method](
-      "/onboarding-payment/callback",
-      urlencodedCallbackParser,
-      async (req, res, next) => {
-        try {
-          const source = { ...req.query, ...req.body };
-          const applicationId = String(
-            source.applicationId ?? source.value_a ?? "",
-          ).trim();
-          const requestedStatus = String(
-            source.onboarding ?? source.status ?? "",
-          )
-            .trim()
-            .toUpperCase();
-
-          let onboardingState = "success";
-          if (requestedStatus === "FAIL" || requestedStatus === "FAILED") {
-            onboardingState = "fail";
-          } else if (
-            requestedStatus === "CANCEL" ||
-            requestedStatus === "CANCELLED"
-          ) {
-            onboardingState = "cancel";
-          } else if (
-            requestedStatus === "VALID" ||
-            requestedStatus === "VALIDATED" ||
-            requestedStatus === "SUCCESS"
-          ) {
-            onboardingState = "success";
-          }
-
-          if (
-            applicationId &&
-            typeof service.handleOnboardingCallback === "function"
-          ) {
-            await service.handleOnboardingCallback({
-              applicationId,
-              outcome: onboardingState,
-              gatewayPayload: source,
-            });
-          }
-
-          const redirectUrl = new URL(`${config.CLIENT_URL}/become-seller`);
-          redirectUrl.searchParams.set("onboarding", onboardingState);
-          if (applicationId) {
-            redirectUrl.searchParams.set("applicationId", applicationId);
-          }
-
-          res.redirect(302, redirectUrl.toString());
-        } catch (error) {
-          next(error);
-        }
-      },
-    );
-  }
 
   return router;
 }

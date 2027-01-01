@@ -39,10 +39,16 @@ import healthRoutes from "./routes/health.routes.js";
 import { createAiChatRouter } from "./modules/ai-chat/ai-chat.routes.js";
 import { createNotificationsRouter } from "./modules/notifications/notifications.routes.js";
 
-
 const defaultConfig = loadEnv();
 const JSON_BODY_LIMIT = "100kb";
-
+const PAYMENT_CALLBACK_PATHS = new Set([
+  "/api/v1/seller-applications/onboarding-payment/callback",
+  "/api/v1/payments/sslcommerz/callback",
+  "/api/v1/payments/sslcommerz/success",
+  "/api/v1/payments/sslcommerz/fail",
+  "/api/v1/payments/sslcommerz/cancel",
+  "/api/v1/payments/sslcommerz/ipn",
+]);
 
 function createLogger(config) {
   const options = {
@@ -244,7 +250,6 @@ export function createApp({
       next();
     },
   );
- 
 
   app.use("/api/v1/admin", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -267,7 +272,16 @@ export function createApp({
     next();
   });
   app.use(helmet());
-  app.use(cors(createCorsOptions(config.CORS_ALLOWED_ORIGINS)));
+
+  const corsMiddleware = cors(createCorsOptions(config.CORS_ALLOWED_ORIGINS));
+  app.use((req, res, next) => {
+    const reqPath = safeRequestUrl(req.originalUrl || req.url || req.path);
+    if (PAYMENT_CALLBACK_PATHS.has(reqPath)) {
+      return next();
+    }
+    return corsMiddleware(req, res, next);
+  });
+
   app.use(express.json({ limit: JSON_BODY_LIMIT, strict: true }));
   app.use(cookieParser());
 
@@ -281,7 +295,7 @@ export function createApp({
         ...authOptions,
       }),
   );
-    app.use(
+  app.use(
     "/api/v1/notifications",
     notificationsRouter ??
       createNotificationsRouter({
