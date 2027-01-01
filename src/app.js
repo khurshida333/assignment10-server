@@ -244,15 +244,7 @@ export function createApp({
       next();
     },
   );
-    app.use(
-    "/api/v1/notifications",
-    notificationsRouter ??
-      createNotificationsRouter({
-        config,
-        logger: log,
-        ...notificationsOptions,
-      }),
-  );
+ 
 
   app.use("/api/v1/admin", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store");
@@ -289,6 +281,16 @@ export function createApp({
         ...authOptions,
       }),
   );
+    app.use(
+    "/api/v1/notifications",
+    notificationsRouter ??
+      createNotificationsRouter({
+        config,
+        logger: log,
+        ...notificationsOptions,
+      }),
+  );
+
   app.use(
     "/api/v1/users",
     usersRouter ??
