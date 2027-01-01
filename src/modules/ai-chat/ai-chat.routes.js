@@ -1,4 +1,4 @@
-//server/src/modules/ai-chat/ai-chat.routes.js
+// server/src/modules/ai-chat/ai-chat.routes.js
 import { Router } from "express";
 import { z } from "zod";
 import { validateBody } from "../../middleware/validate-request.js";
@@ -82,7 +82,8 @@ export function createAiChatRouter() {
     async (req, res, next) => {
       try {
         const apiKey = process.env.GEMINI_API_KEY;
-        const model = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+        const rawModel = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+        const model = rawModel.replace(/^models\//, "");
         if (!apiKey) {
           return res.status(503).json({
             success: false,
