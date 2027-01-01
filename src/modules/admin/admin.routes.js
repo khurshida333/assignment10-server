@@ -41,6 +41,7 @@ export function createAdminOverviewRouter(options = {}) {
         totalOrders,
         pendingSellerApps,
         revenueAgg,
+        onboardingFeeAgg,
       ] = await Promise.all([
         User.countDocuments(),
         Store.countDocuments({ status: "active" }),
@@ -57,6 +58,20 @@ export function createAdminOverviewRouter(options = {}) {
             },
           },
         ]),
+        SellerApplication.aggregate([
+          {
+            $match: {
+              status: "activated",
+              approvedFeeAmount: { $gt: 0 },
+            },
+          },
+          {
+            $group: {
+              _id: null,
+              sellerOnboardingFees: { $sum: "$approvedFeeAmount" },
+            },
+          },
+        ]),
       ]);
 
       res.json({
@@ -68,6 +83,7 @@ export function createAdminOverviewRouter(options = {}) {
             totalOrders,
             pendingSellerApps,
             grossMerchandiseValue: revenueAgg[0]?.grossMerchandiseValue ?? 0,
+            sellerOnboardingFees: onboardingFeeAgg[0]?.sellerOnboardingFees ?? 0,
           },
         },
       });
@@ -80,3 +96,6 @@ export function createAdminOverviewRouter(options = {}) {
 }
 
 export default createAdminOverviewRouter;
+
+
+
