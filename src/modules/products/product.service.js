@@ -1,8 +1,6 @@
 // server/src/modules/products/product.service.js
 import mongoose from "mongoose";
 import { runInTransaction } from "../../config/transactions.js";
-import { UPLOAD_PURPOSES } from "../../infrastructure/cloudinary/cloudinary-policy.js";
-import { isAllowedCatalogueImageUrl } from "../../infrastructure/cloudinary/cloudinary-verifier.js";
 import { AuditLog } from "../../models/audit-log.model.js";
 import { Category } from "../../models/category.model.js";
 import { PRODUCT_UNITS, Product } from "../../models/product.model.js";
@@ -87,33 +85,26 @@ function resolveSlugForCreate(name, providedSlug) {
   return generated;
 }
 
-function assertValidProductImages(images, cloudinaryConfig) {
-  if (images === undefined) {
-    return;
+function assertValidImageUrl(url, label) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new BusinessRuleError(`${label} must be a valid HTTP or HTTPS URL.`);
   }
 
-  if (images.length === 0) {
-    return;
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new BusinessRuleError(`${label} must use HTTP or HTTPS.`);
   }
+}
 
-  if (!cloudinaryConfig?.enabled || !cloudinaryConfig?.cloudName) {
-    throw new BusinessRuleError(
-      "Product images are not allowed when Cloudinary is disabled.",
-    );
+function assertValidProductImages(images) {
+  if (!Array.isArray(images) || images.length === 0) {
+    return;
   }
 
   for (const url of images) {
-    if (
-      !isAllowedCatalogueImageUrl(
-        url,
-        cloudinaryConfig.cloudName,
-        UPLOAD_PURPOSES.PRODUCT_IMAGE,
-      )
-    ) {
-      throw new BusinessRuleError(
-        "Product images must be verified Cloudinary product_image URLs for the configured cloud.",
-      );
-    }
+    assertValidImageUrl(url, "Product image");
   }
 }
 
@@ -361,7 +352,6 @@ function sortComparableProducts(products) {
 }
 
 export function createProductService({
-  config,
   productModel = Product,
   categoryModel = Category,
   storeProductModel = StoreProduct,
@@ -370,8 +360,6 @@ export function createProductService({
   runTransaction = runInTransaction,
   auditRecorder = recordAuditLog,
 } = {}) {
-  const cloudinaryConfig = config?.CLOUDINARY;
-
   async function loadEligibleOffersByProduct(productIds) {
     const offersByProduct = new Map();
     if (productIds.length === 0) {
@@ -874,7 +862,7 @@ export function createProductService({
   }
 
   async function createProduct(input, context = {}) {
-    assertValidProductImages(input.images, cloudinaryConfig);
+    assertValidProductImages(input.images);
     assertValidUnitAndQuantity(input.unit, input.baseQuantity);
     const slug = resolveSlugForCreate(input.name, input.slug);
 
@@ -943,7 +931,7 @@ export function createProductService({
 
   async function updateProduct(productId, input, context = {}) {
     if (input.images !== undefined) {
-      assertValidProductImages(input.images, cloudinaryConfig);
+      assertValidProductImages(input.images);
     }
 
     try {

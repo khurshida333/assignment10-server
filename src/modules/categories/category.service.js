@@ -1,7 +1,5 @@
 // server/src/modules/categories/category.service.js
 import { runInTransaction } from "../../config/transactions.js";
-import { UPLOAD_PURPOSES } from "../../infrastructure/cloudinary/cloudinary-policy.js";
-import { isAllowedCatalogueImageUrl } from "../../infrastructure/cloudinary/cloudinary-verifier.js";
 import { AuditLog } from "../../models/audit-log.model.js";
 import { Category } from "../../models/category.model.js";
 import { Product } from "../../models/product.model.js";
@@ -83,28 +81,25 @@ function resolveSlugForCreate(name, providedSlug) {
   return generated;
 }
 
-function assertValidCategoryImage(image, cloudinaryConfig) {
-  if (image === undefined || image === null) {
+function assertValidImageUrl(url, label) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new BusinessRuleError(`${label} must be a valid HTTP or HTTPS URL.`);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new BusinessRuleError(`${label} must use HTTP or HTTPS.`);
+  }
+}
+
+function assertValidCategoryImage(image) {
+  if (image === undefined || image === null || image === "") {
     return;
   }
 
-  if (!cloudinaryConfig?.enabled || !cloudinaryConfig?.cloudName) {
-    throw new BusinessRuleError(
-      "Category images are not allowed when Cloudinary is disabled.",
-    );
-  }
-
-  if (
-    !isAllowedCatalogueImageUrl(
-      image,
-      cloudinaryConfig.cloudName,
-      UPLOAD_PURPOSES.CATEGORY_IMAGE,
-    )
-  ) {
-    throw new BusinessRuleError(
-      "Category image must be a verified Cloudinary category_image URL for the configured cloud.",
-    );
-  }
+  assertValidImageUrl(image, "Category image");
 }
 
 function mapDuplicateKeyError(error) {
@@ -239,15 +234,12 @@ async function assertCanDeactivate({
 }
 
 export function createCategoryService({
-  config,
   categoryModel = Category,
   productModel = Product,
   auditModel = AuditLog,
   runTransaction = runInTransaction,
   auditRecorder = recordAuditLog,
 } = {}) {
-  const cloudinaryConfig = config?.CLOUDINARY;
-
   async function listCategories(filter, { page, limit }) {
     const skip = (page - 1) * limit;
     const [docs, totalItems] = await Promise.all([
@@ -303,7 +295,7 @@ export function createCategoryService({
   }
 
   async function createCategory(input, context = {}) {
-    assertValidCategoryImage(input.image, cloudinaryConfig);
+    assertValidCategoryImage(input.image);
     const slug = resolveSlugForCreate(input.name, input.slug);
 
     try {
@@ -373,7 +365,7 @@ export function createCategoryService({
 
   async function updateCategory(categoryId, input, context = {}) {
     if (input.image !== undefined) {
-      assertValidCategoryImage(input.image, cloudinaryConfig);
+      assertValidCategoryImage(input.image);
     }
 
     try {
