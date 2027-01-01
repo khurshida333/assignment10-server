@@ -17,6 +17,7 @@ import { createManagerService } from "./manager.service.js";
 import {
   adjustInventoryBodySchema,
   createOfferBodySchema,
+  createStoreProductBodySchema,
   lowStockQuerySchema,
   offerIdParamSchema,
   orderIdParamSchema,
@@ -42,7 +43,8 @@ export function createManagerRouter(options = {}) {
       sessionService,
     });
   const requireCsrf = options.requireCsrf ?? createRequireCsrf({ csrfService });
-  const service = options.managerService ?? createManagerService();
+  const service =
+    options.managerService ?? createManagerService({ config });
 
   const router = Router();
   router.use(authenticate, authorizeRole(ROLES.STORE_MANAGER));
@@ -114,6 +116,32 @@ export function createManagerRouter(options = {}) {
             req.auth.user.id,
             req.params.storeId,
             req.body,
+          ),
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post(
+    "/stores/:storeId/products/new",
+    requireCsrf,
+    validateParams(storeIdParamSchema),
+    validateBody(createStoreProductBodySchema),
+    async (req, res, next) => {
+      try {
+        res.status(201).json({
+          success: true,
+          data: await service.createProductAndOffer(
+            req.auth.user.id,
+            req.params.storeId,
+            req.body,
+            {
+              actor: req.auth.user,
+              requestId: req.id,
+              ipAddress: req.ip,
+            },
           ),
         });
       } catch (error) {

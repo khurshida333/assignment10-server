@@ -1,4 +1,5 @@
 // server/src/modules/manager/manager.service.js
+import { loadEnv } from "../../config/env.js";
 import { runInTransaction } from "../../config/transactions.js";
 import { Store } from "../../models/store.model.js";
 import { StoreProduct } from "../../models/store-product.model.js";
@@ -11,6 +12,7 @@ import {
   ResourceNotFoundError,
 } from "../../shared/api-errors.js";
 import { createNotificationsService } from "../notifications/notifications.service.js";
+import { createProductService } from "../products/product.service.js";
 
 const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
   pending: ["confirmed", "cancelled"],
@@ -23,6 +25,7 @@ const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
 });
 
 export function createManagerService({
+  config = loadEnv(),
   storeModel = Store,
   storeProductModel = StoreProduct,
   productModel = Product,
@@ -30,6 +33,7 @@ export function createManagerService({
   movementModel = InventoryMovement,
   runTransaction = runInTransaction,
   notificationsService = createNotificationsService(),
+  productService = createProductService({ config }),
   now = () => new Date(),
 } = {}) {
   async function assertManagedStore(userId, storeId, session = null) {
@@ -156,6 +160,37 @@ export function createManagerService({
       }
       throw error;
     }
+  }
+
+  async function createProductAndOffer(userId, storeId, input, context = {}) {
+    await assertManagedStore(userId, storeId);
+
+    const product = await productService.createProduct(
+      {
+        name: input.name,
+        slug: input.slug,
+        brand: input.brand,
+        description: input.description,
+        categoryId: input.categoryId,
+        unit: input.unit,
+        baseQuantity: input.baseQuantity,
+        images: input.images,
+        comparisonGroupId: input.comparisonGroupId ?? null,
+        attributes: input.attributes,
+      },
+      context,
+    );
+
+    const offer = await createStoreOffer(userId, storeId, {
+      productId: product.id,
+      sku: input.sku,
+      regularPrice: input.regularPrice,
+      discountedPrice: input.discountedPrice ?? null,
+      stockOnHand: input.stockOnHand ?? 0,
+      status: input.status ?? "active",
+    });
+
+    return { product, offer };
   }
 
   async function updateStoreOffer(userId, storeId, storeProductId, updates) {
@@ -404,6 +439,7 @@ export function createManagerService({
     updateStoreProfile,
     listStoreOffers,
     createStoreOffer,
+    createProductAndOffer,
     updateStoreOffer,
     adjustInventory,
     listInventoryMovements,
