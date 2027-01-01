@@ -346,6 +346,11 @@ export function createSellerApplicationsService({
         .findById(userId)
         .select("name email")
         .lean();
+      const recipientName = applicant?.name || app.businessName || "Seller";
+      const streetAddress = app.address?.street || "Bangladesh";
+      const cityName = app.address?.city || "Dhaka";
+      const countryName = app.address?.country || "Bangladesh";
+
       const params = new URLSearchParams({
         store_id: storeId,
         store_passwd: storePassword,
@@ -359,12 +364,17 @@ export function createSellerApplicationsService({
         product_name: `GreenBasket Seller Onboarding (${app.storeName})`,
         product_category: "Subscription",
         product_profile: "general",
-        cus_name: applicant?.name || app.businessName,
+        cus_name: recipientName,
         cus_email: applicant?.email || "seller@greenbasket.local",
-        cus_add1: app.address?.street || "Bangladesh",
-        cus_city: app.address?.city || "Dhaka",
-        cus_country: app.address?.country || "Bangladesh",
+        cus_add1: streetAddress,
+        cus_city: cityName,
+        cus_country: countryName,
         cus_phone: app.phone,
+        ship_name: recipientName,
+        ship_add1: streetAddress,
+        ship_city: cityName,
+        ship_country: countryName,
+        ship_postcode: app.address?.postalCode || "1000",
       });
 
       const response = await fetch(
